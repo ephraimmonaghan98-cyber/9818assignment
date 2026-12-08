@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Monthly Net Operating Income Comparison</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f1f5f6; color: #17303b; font: 1rem/1.55 system-ui, sans-serif; }
+  main { max-width: 880px; margin: auto; padding: clamp(1rem, 5vw, 3rem); }
+  h1 { font-size: clamp(1.8rem, 5vw, 2.65rem); line-height: 1.12; letter-spacing: -.04em; margin: 0 0 1.4rem; }
+  h2, legend { font-size: 1.12rem; font-weight: 700; }
+  h2 { margin: 0 0 .65rem; }
+  .inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: 1rem; }
+  fieldset, section { min-width: 0; margin: 0; padding: 1rem; border: 1px solid #cbdbe0; border-radius: .8rem; background: #fff; }
+  section { margin-top: 1rem; }
+  legend { padding: 0 .4rem; }
+  label { display: block; font-weight: 600; }
+  label + label { margin-top: .65rem; }
+  input { display: block; width: 100%; margin-top: .25rem; padding: .45rem .6rem; border: 1px solid #79919b; border-radius: .4rem; font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid #157895; outline-offset: 2px; }
+  .table-scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { border-bottom: 1px solid #d7e2e6; text-align: right; padding: .5rem .55rem; }
+  th:first-child { text-align: left; }
+  td { white-space: nowrap; }
+  #results tr:last-child { font-weight: 700; background: #eaf2f5; }
+  #results tr:last-child td:last-child { background: #194758; color: #fff; }
+  #summary { margin: .8rem 0 0; }
+  #error { color: #952e26; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Monthly Net Operating Income Comparison</h1>
+  <form id="assumptions">
+    <div class="inputs">
+      <fieldset>
+        <legend>Alternative A</legend>
+        <label>Revenue ($)<input type="number" min="0" step="0.01" value="50000" required></label>
+        <label>Variable costs ($)<input type="number" min="0" step="0.01" value="28000" required></label>
+        <label>Fixed costs ($)<input type="number" min="0" step="0.01" value="15000" required></label>
+      </fieldset>
+      <fieldset>
+        <legend>Alternative B</legend>
+        <label>Revenue ($)<input type="number" min="0" step="0.01" value="62000" required></label>
+        <label>Variable costs ($)<input type="number" min="0" step="0.01" value="35000" required></label>
+        <label>Fixed costs ($)<input type="number" min="0" step="0.01" value="18000" required></label>
+      </fieldset>
+    </div>
+    <p id="error" role="status" hidden></p>
+  </form>
+  <section aria-labelledby="results-title">
+    <h2 id="results-title">Monthly comparison</h2>
+    <div class="table-scroll" role="region" aria-labelledby="results-title" tabindex="0">
+      <table>
+        <thead><tr><th scope="col">Measure</th><th scope="col">A</th><th scope="col">B</th><th scope="col">B − A</th></tr></thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+    <p id="summary" aria-live="polite"></p>
+    <noscript><p>Enable JavaScript to calculate the comparison.</p></noscript>
+  </section>
+</main>
+<script>
+const form = document.getElementById('assumptions');
+const inputs = [...form.querySelectorAll('input')];
+const results = document.getElementById('results');
+const error = document.getElementById('error');
+const summary = document.getElementById('summary');
+const currency = new Intl.NumberFormat('en-US', {
+  style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 2
+});
+const labels = ['Revenue', 'Less variable costs', 'Contribution margin', 'Less fixed costs', 'Net operating income'];
+const money = cents => currency.format((cents || 0) / 100).replace('-', '−');
+
+function incomeStatement(revenue, variableCosts, fixedCosts) {
+  const contribution = revenue - variableCosts;
+  return [revenue, -variableCosts, contribution, -fixedCosts, contribution - fixedCosts];
+}
+
+function describeChange(amount, metric) {
+  if (amount === 0) return 'the same ' + metric;
+  return money(Math.abs(amount)) + (amount > 0 ? ' more ' : ' less ') + metric;
+}
+
+function update() {
+  const cents = inputs.map(input => Math.round(input.valueAsNumber * 100));
+  const a = incomeStatement(...cents.slice(0, 3));
+  const b = incomeStatement(...cents.slice(3));
+  const change = b.map((amount, index) => amount - a[index]);
+  const totalCostChange = cents[4] + cents[5] - cents[1] - cents[2];
+  let message = '';
+  if (inputs.some(input => !input.validity.valid)) {
+    message = 'Enter a nonnegative dollar amount in each field, using up to two decimal places.';
+  } else if (![...cents, ...a, ...b, ...change, totalCostChange].every(Number.isSafeInteger)) {
+    message = 'Enter smaller amounts to calculate the comparison.';
+  }
+
+  error.hidden = !message;
+  error.textContent = message;
+  results.innerHTML = labels.map((label, index) => '<tr><th scope="row">' + label + '</th>'
+    + [a[index], b[index], change[index]].map(amount => '<td>' + (message ? '—' : money(amount)) + '</td>').join('')
+    + '</tr>').join('');
+
+  if (message) {
+    summary.textContent = '';
+    return;
+  }
+
+  const difference = change[4];
+  const comparison = 'Compared with A, B has ' + describeChange(change[0], 'revenue')
+    + ' and ' + describeChange(totalCostChange, 'total costs') + '.';
+  const outcome = difference === 0
+    ? 'Tie. Both alternatives earn ' + money(a[4]) + ' in monthly NOI.'
+    : (difference > 0 ? 'Alternative B' : 'Alternative A') + ' has '
+      + money(Math.abs(difference)) + ' higher monthly NOI.';
+  summary.textContent = outcome + ' ' + comparison;
+}
+
+form.addEventListener('input', update);
+form.addEventListener('submit', event => event.preventDefault());
+update();
+</script>
+</body>
+</html>
